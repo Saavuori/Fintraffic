@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file. Fintraffic consolidates the standalone Marinetraffic (Meri), railway (Raide) and tieliikenne (Tie) apps into one; entries up to v0.2.0 predate the consolidation and describe the marine app.
 
+## [v0.26.3] - 2026-11-30
+
+### Changed
+- **GitHub Actions updated**: `renovatebot/github-action` v46.3.8 → v47.0.0.
+
 ## [v0.26.1] - 2026-10-20
 
 ### Changed
