@@ -13,7 +13,6 @@ import { WAVE_RAMP, WIND_RAMP, headlineLabel, seaConditionsPopupHtml } from '../
 import type {
   Vessel,
   Port,
-  SeaStateFeature,
   SeaConditionsStation,
   AtonFaultFeature,
   ReplayPoint,
@@ -251,10 +250,8 @@ interface MapProps {
   showPorts: boolean;
   selectedPortLocode: string | null;
   onSelectPort: (port: Port) => void;
-  buoys: SeaStateFeature[];
-  // FMI marine observations. Shares one toggle with the Digitraffic smart-buoy
-  // sea state above — both answer "what is the sea doing", and the AtoN buoys
-  // are drawn as the lower-fidelity companions they are.
+  // FMI marine observations: wave buoys, mareographs and coastal wind, all
+  // under the one "what is the sea doing" toggle.
   seaConditions: SeaConditionsStation[];
   showSeaConditions: boolean;
   atonFaults: AtonFaultFeature[];
@@ -442,7 +439,6 @@ export function Map({
   showPorts,
   selectedPortLocode,
   onSelectPort,
-  buoys,
   seaConditions,
   showSeaConditions,
   atonFaults,
@@ -818,17 +814,17 @@ export function Map({
     webcamsRef.current = webcams;
   }, [onSelectVessel, onSelectPort, onSelectWebcam, onBackgroundClick, onMoveEnd, webcams]);
 
-  const buoyPopupRef = useRef<maplibregl.Popup | null>(null);
+  const infoPopupRef = useRef<maplibregl.Popup | null>(null);
 
   /** Click + hover wiring. Registered once; guards against missing layers. */
   function registerInteractions(map: maplibregl.Map) {
-    const interactive = ['vessels-moving', 'vessels-stationary', 'replay-vessels', 'ports-layer', 'sea-wind-layer', 'sea-wave-layer', 'sea-level-layer', 'buoys-layer', 'aton-layer', 'cameras-layer'];
+    const interactive = ['vessels-moving', 'vessels-stationary', 'replay-vessels', 'ports-layer', 'sea-wind-layer', 'sea-wave-layer', 'sea-level-layer', 'aton-layer', 'cameras-layer'];
 
     map.on('click', (e) => {
       const layers = interactive.filter((l) => map.getLayer(l));
       const hits = map.queryRenderedFeatures(e.point, { layers });
       if (hits.length === 0) {
-        buoyPopupRef.current?.remove();
+        infoPopupRef.current?.remove();
         onBackgroundClickRef.current();
         return;
       }
@@ -852,10 +848,9 @@ export function Map({
         case 'sea-wind-layer':
         case 'sea-wave-layer':
         case 'sea-level-layer':
-        case 'buoys-layer':
         case 'aton-layer': {
-          buoyPopupRef.current?.remove();
-          buoyPopupRef.current = new maplibregl.Popup({ closeButton: false, maxWidth: '260px' })
+          infoPopupRef.current?.remove();
+          infoPopupRef.current = new maplibregl.Popup({ closeButton: false, maxWidth: '260px' })
             .setLngLat(e.lngLat)
             .setHTML(String(props.popupHtml ?? ''))
             .addTo(map);
@@ -903,7 +898,6 @@ export function Map({
     const empty = { type: 'FeatureCollection' as const, features: [] };
     if (!map.getSource('vessels')) map.addSource('vessels', { type: 'geojson', data: empty });
     if (!map.getSource('ports')) map.addSource('ports', { type: 'geojson', data: empty });
-    if (!map.getSource('buoys')) map.addSource('buoys', { type: 'geojson', data: empty });
     if (!map.getSource('sea-conditions')) map.addSource('sea-conditions', { type: 'geojson', data: empty });
     if (!map.getSource('aton')) map.addSource('aton', { type: 'geojson', data: empty });
     if (!map.getSource('cameras')) map.addSource('cameras', { type: 'geojson', data: empty });
@@ -944,23 +938,6 @@ export function Map({
           'text-color': '#38bdf8',
           'text-halo-color': labelHalo,
           'text-halo-width': 1,
-        },
-      });
-    }
-
-    // Digitraffic's AtoN smart buoys: a coarse sea-state class where FMI has
-    // no instrument. Drawn small and desaturated so they read as secondary to
-    // the measured FMI stations above them.
-    if (!map.getLayer('buoys-layer')) {
-      map.addLayer({
-        id: 'buoys-layer',
-        type: 'circle',
-        source: 'buoys',
-        paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 2.5, 10, 4.5],
-          'circle-color': 'rgba(148, 163, 184, 0.25)',
-          'circle-stroke-color': 'rgba(148, 163, 184, 0.9)',
-          'circle-stroke-width': 1.2,
         },
       });
     }
@@ -1360,25 +1337,6 @@ export function Map({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || styleEpoch === 0) return;
-    const source = map.getSource('buoys') as maplibregl.GeoJSONSource | undefined;
-    if (!source) return;
-    source.setData({
-      type: 'FeatureCollection',
-      features: buoys
-        .filter((b) => b.geometry?.coordinates)
-        .map((b) => ({
-          type: 'Feature',
-          geometry: { type: 'Point', coordinates: b.geometry!.coordinates },
-          properties: {
-            popupHtml: buoyPopupHtml(b),
-          },
-        })),
-    });
-  }, [buoys, styleEpoch]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || styleEpoch === 0) return;
     const source = map.getSource('sea-conditions') as maplibregl.GeoJSONSource | undefined;
     if (!source) return;
     source.setData({
@@ -1449,9 +1407,7 @@ export function Map({
     };
     vis('ports-layer', showPorts);
     vis('ports-labels', showPorts);
-    // One toggle drives the whole "what is the sea doing" set: the FMI
-    // stations and the Digitraffic smart buoys behind them.
-    vis('buoys-layer', showSeaConditions);
+    // One toggle drives the whole "what is the sea doing" set of FMI stations.
     vis('sea-level-layer', showSeaConditions);
     vis('sea-wave-layer', showSeaConditions);
     vis('sea-wind-layer', showSeaConditions);
@@ -1532,17 +1488,6 @@ export function Map({
 
 function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-function buoyPopupHtml(b: SeaStateFeature): string {
-  const p = b.properties;
-  const rows: string[] = [];
-  if (p.seaState) rows.push(`<div><span>Sea state</span><b>${esc(p.seaState)}</b></div>`);
-  if (p.trend) rows.push(`<div><span>Trend</span><b>${esc(p.trend)}</b></div>`);
-  if (p.windWaveDir !== null) rows.push(`<div><span>Wave dir</span><b>${p.windWaveDir}&deg;</b></div>`);
-  if (p.temperature !== null) rows.push(`<div><span>Temp</span><b>${p.temperature}&deg;C</b></div>`);
-  const updated = p.lastUpdate ? new Date(p.lastUpdate).toLocaleString() : '';
-  return `<div class="marine-popup"><h4>${esc(p.siteName)}</h4>${rows.join('')}<small>${esc(updated)}</small></div>`;
 }
 
 function atonPopupHtml(f: AtonFaultFeature): string {

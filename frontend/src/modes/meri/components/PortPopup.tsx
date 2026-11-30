@@ -4,7 +4,8 @@ import { stopPanelClick } from '../../../shared/hooks/useCollapsiblePanel';
 import { Panel } from '../../../shared/components/Panel';
 import { BrowseButton } from '../../../shared/components/SheetViewSwitch';
 import { fetchPortCalls } from '../lib/api';
-import type { Port, PortCall } from '../types';
+import { toRows, type CallRow } from '../lib/portBoard';
+import type { Port } from '../types';
 
 interface PortPopupProps {
   port: Port;
@@ -17,56 +18,6 @@ interface PortPopupProps {
   open?: boolean;
   /** Switches the phone's sheet to the filters without dropping the selection. */
   onShowBrowse?: () => void;
-}
-
-interface CallRow {
-  key: string;
-  vesselName: string;
-  mmsi?: number;
-  kind: 'arrival' | 'departure';
-  time: Date;
-  actual: boolean;
-  berth?: string;
-}
-
-/** Flattens port calls into a chronological arrivals/departures board. */
-function toRows(calls: PortCall[]): CallRow[] {
-  const rows: CallRow[] = [];
-  for (const call of calls) {
-    for (const [i, area] of (call.portAreaDetails ?? []).entries()) {
-      const arrival = area.ata ?? area.eta;
-      const departure = area.atd ?? area.etd;
-      if (arrival) {
-        rows.push({
-          key: `${call.portCallId}-${i}-a`,
-          vesselName: call.vesselName,
-          mmsi: call.mmsi,
-          kind: 'arrival',
-          time: new Date(arrival),
-          actual: !!area.ata,
-          berth: area.berthName || area.portAreaName,
-        });
-      }
-      if (departure) {
-        rows.push({
-          key: `${call.portCallId}-${i}-d`,
-          vesselName: call.vesselName,
-          mmsi: call.mmsi,
-          kind: 'departure',
-          time: new Date(departure),
-          actual: !!area.atd,
-          berth: area.berthName || area.portAreaName,
-        });
-      }
-    }
-  }
-
-  const now = Date.now();
-  const windowStart = now - 6 * 3600_000;
-  const windowEnd = now + 36 * 3600_000;
-  return rows
-    .filter((r) => r.time.getTime() >= windowStart && r.time.getTime() <= windowEnd)
-    .sort((a, b) => a.time.getTime() - b.time.getTime());
 }
 
 export const PortPopup: React.FC<PortPopupProps> = ({
@@ -96,7 +47,7 @@ export const PortPopup: React.FC<PortPopupProps> = ({
     let active = true;
     fetchPortCalls(port.locode)
       .then((data) => {
-        if (active) setRows(toRows(data.portCalls ?? []));
+        if (active) setRows(toRows(data.visits ?? []));
       })
       .catch((err) => {
         console.error('Failed to fetch port calls:', err);
