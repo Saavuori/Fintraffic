@@ -204,7 +204,6 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/meri/vessel/{mmsi}", s.handlers.Vessel)
 	mux.HandleFunc("GET /api/meri/vessel/{mmsi}/trail", s.handlers.VesselTrail)
 	mux.HandleFunc("GET /api/meri/replay", s.handlers.FleetReplay)
-	mux.HandleFunc("GET /api/meri/sea-state", s.handlers.SeaState)
 	mux.HandleFunc("GET /api/meri/sea-conditions", s.handlers.SeaConditions)
 	mux.HandleFunc("GET /api/meri/aton-faults", s.handlers.AtonFaults)
 	mux.Handle("GET /api/meri/stream", s.hub)

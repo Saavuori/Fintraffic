@@ -1,0 +1,6 @@
+### Changed
+- **Port boards survive the Portnet v2 switch-over**: Digitraffic stops feeding the v1 port-call API on 1 January 2027 and removes it in July, and its replacement carries only a handful of pilot visits until then. The backend now turns either API into the same simple list of berth visits and switches source by date, reading v1 until midnight Helsinki time on New Year and v2 from then on, so the arrivals/departures board stays full now and doesn't go blank on 1 January. `/api/meri/port-calls/{locode}` now answers `{source, visits[]}` instead of passing Portnet's v1 payload through. The ports layer already reads the v2 port registry, which is identical to v1.
+- **Road weather reads Digitraffic's v2 API**: v1 is deprecated and goes away after 13 April 2027. The payload is unchanged, so the road-weather layer and the weather in camera popups look exactly as before.
+
+### Removed
+- **Smart-buoy sea state**: Digitraffic ended its sea state estimation (SSE) feed on 21 October 2026 with no replacement, so the grey buoy markers drawn behind the FMI stations had been empty since, and `/api/meri/sea-state` had been returning upstream 404s. The layer and the endpoint are gone; the FMI wave buoys, mareographs and coastal wind under the same toggle are unaffected.
