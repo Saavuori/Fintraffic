@@ -32,6 +32,15 @@ func (h *Handlers) TMS(w http.ResponseWriter, r *http.Request) {
 	writeData(w, data, ok)
 }
 
+// Flow serves the static road stretches; live readings come from TMS.
+func (h *Handlers) Flow(w http.ResponseWriter, r *http.Request) {
+	data, ok := h.store.GetFlow(r.Context())
+	if ok && data.Complete {
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+	}
+	writeData(w, data, ok)
+}
+
 func (h *Handlers) POIs(cacheKey string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		data, ok := h.store.GetPOIs(r.Context(), cacheKey)

@@ -45,6 +45,41 @@
   grid-template-columns: 1fr;
 }
 
+.mode-tie .metric-toggles {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.mode-tie .metric-toggles .layer-toggle {
+  justify-content: center;
+}
+
+.mode-tie .flow-legend {
+  list-style: none;
+  margin: 8px 0 14px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.mode-tie .flow-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mode-tie .flow-legend i {
+  width: 18px;
+  height: 4px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.mode-tie .flow-legend-note {
+  color: var(--text-muted);
+}
+
 .mode-tie .filter-panel {
   width: 240px;
 }

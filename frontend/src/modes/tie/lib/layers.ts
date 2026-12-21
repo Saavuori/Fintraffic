@@ -29,7 +29,7 @@ export const LAYER_ORDER: LayerKey[] = [
 ];
 
 export const LAYER_LABELS: Record<LayerKey, string> = {
-  stations: 'Stations',
+  stations: 'Traffic flow',
   roadworks: 'Road works',
   incidents: 'Incidents',
   speedlimits: 'Variable speed limits',
@@ -59,7 +59,21 @@ export function poiColors(theme: Theme): Record<'roadworks' | 'incidents', strin
 
 export type LayerVisibility = Record<LayerKey, boolean>;
 
+/** What a visitor starts with: the traffic and what disturbs it. Everything at
+ *  once buries the flow under a thousand unrelated markers. */
 export const DEFAULT_LAYER_VISIBILITY: LayerVisibility = {
+  stations: true,
+  roadworks: true,
+  incidents: true,
+  speedlimits: false,
+  weather: false,
+  maintenance: false,
+  parking: false,
+  weathercams: false,
+  charging: false,
+};
+
+export const ALL_LAYERS_VISIBLE: LayerVisibility = {
   stations: true,
   roadworks: true,
   incidents: true,

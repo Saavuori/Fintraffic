@@ -4,7 +4,15 @@ import { stopPanelClick } from '../../../shared/hooks/useCollapsiblePanel';
 import { Panel } from '../../../shared/components/Panel';
 import { BrowseButton } from '../../../shared/components/SheetViewSwitch';
 import { Fold } from '../../../shared/components/Fold';
-import { type Station, directionalStatuses, stationVolume, congestionColors } from '../lib/traffic';
+import {
+  type DirectionalStatus,
+  type Station,
+  congestionColors,
+  directionFlows,
+  laneReadings,
+  stationTitle,
+  stationVolume,
+} from '../lib/traffic';
 import type { Theme } from '../lib/theme';
 import {
   type ParkingFacility,
@@ -49,68 +57,108 @@ interface DetailPanelProps {
   onShowBrowse?: () => void;
 }
 
-function StationDetail({ station, theme, isMobile }: { station: Station; theme: Theme; isMobile: boolean }) {
-  const [dir1, dir2] = directionalStatuses(station);
-  const volume = stationVolume(station);
-  const colors = congestionColors(theme);
+function DirectionDetail({ flow, theme }: { flow: DirectionalStatus; theme: Theme }) {
+  const color = congestionColors(theme)[flow.level];
   return (
-    <>
-      {!isMobile && (
+    <section>
+      <div className="section-label">
+        {flow.towards ? `To ${flow.towards}` : `Direction ${flow.direction}`}
+      </div>
       <div className="telemetry-grid">
         <div className="telemetry-item">
-          <span className="telemetry-label">Direction 1</span>
-          <span className="telemetry-value" style={{ color: colors[dir1.level] }}>
-            {dir1.speed != null ? Math.round(dir1.speed) : '—'} <small>km/h</small>
+          <span className="telemetry-label">Speed</span>
+          <span className="telemetry-value" style={{ color }}>
+            {flow.speed != null ? Math.round(flow.speed) : '—'} <small>km/h</small>
           </span>
         </div>
         <div className="telemetry-item">
-          <span className="telemetry-label">Direction 2</span>
-          <span className="telemetry-value" style={{ color: colors[dir2.level] }}>
-            {dir2.speed != null ? Math.round(dir2.speed) : '—'} <small>km/h</small>
+          <span className="telemetry-label">Volume</span>
+          <span className="telemetry-value">
+            {flow.volume != null ? Math.round(flow.volume) : '—'} <small>vehicles/h</small>
           </span>
         </div>
       </div>
-      )}
-
       <div className="detail-facts">
-        <div className="fact-row">
-          <span>Volume (both directions)</span>
-          <b>{volume} /5 min</b>
-        </div>
-        {dir1.freeFlow != null && (
+        {flow.freeFlow != null && (
           <div className="fact-row">
-            <span>Free-flow speed (dir 1)</span>
-            <b>{Math.round(dir1.freeFlow)} km/h</b>
+            <span>Free-flow speed</span>
+            <b>{Math.round(flow.freeFlow)} km/h</b>
           </div>
         )}
-        {dir2.freeFlow != null && (
+        {flow.load != null && (
           <div className="fact-row">
-            <span>Free-flow speed (dir 2)</span>
-            <b>{Math.round(dir2.freeFlow)} km/h</b>
+            <span>Road capacity in use</span>
+            <b>{Math.round(flow.load)} %</b>
+          </div>
+        )}
+        {flow.hourSpeed != null && (
+          <div className="fact-row">
+            <span>Last full hour</span>
+            <b>
+              {Math.round(flow.hourSpeed)} km/h
+              {flow.hourVolume != null && ` · ${Math.round(flow.hourVolume)} vehicles`}
+            </b>
           </div>
         )}
       </div>
+    </section>
+  );
+}
 
-      <Fold folded={isMobile} label="All sensors">
-      <div className="section-label">Sensors</div>
-      <div className="detail-facts">
-        {station.data?.length ? (
-          station.data.map(sensor => {
-            const unit = sensor.unit && sensor.unit !== '***' ? ` ${sensor.unit}` : '';
-            return (
-              <div className="fact-row" key={sensor.id}>
-                <span>{sensor.sensorValueDescriptionFI || `Sensor ${sensor.id}`}</span>
+function StationDetail({ station, theme }: { station: Station; theme: Theme }) {
+  const lanes = laneReadings(station);
+  return (
+    <>
+      {station.measuredTime && (
+        <div className="panel-subtitle">
+          Measured {new Date(station.measuredTime).toLocaleString('fi-FI')}
+        </div>
+      )}
+      {directionFlows(station).map(flow => (
+        <DirectionDetail key={flow.direction} flow={flow} theme={theme} />
+      ))}
+
+      {lanes.length > 0 && (
+        <>
+          <div className="section-label">Lanes</div>
+          <div className="detail-facts">
+            {lanes.map(({ lane, speed, volume }) => (
+              <div className="fact-row" key={lane}>
+                <span>Lane {lane}</span>
                 <b>
-                  {sensor.value.toFixed(1)}
-                  {unit}
+                  {[
+                    speed != null && `${Math.round(speed)} km/h`,
+                    volume != null && `${Math.round(volume)} vehicles/h`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </b>
               </div>
-            );
-          })
-        ) : (
-          <p className="panel-note">No sensor readings.</p>
-        )}
-      </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* The raw feed, for whoever wants it: everything above comes from here. */}
+      <Fold folded label="All sensors">
+        <div className="detail-facts">
+          {station.data?.length ? (
+            station.data.map(sensor => {
+              const unit = sensor.unit && sensor.unit !== '***' ? ` ${sensor.unit}` : '';
+              return (
+                <div className="fact-row" key={sensor.id}>
+                  <span>{sensor.sensorValueDescriptionFI || `Sensor ${sensor.id}`}</span>
+                  <b>
+                    {sensor.value.toFixed(1)}
+                    {unit}
+                  </b>
+                </div>
+              );
+            })
+          ) : (
+            <p className="panel-note">No sensor readings.</p>
+          )}
+        </div>
       </Fold>
     </>
   );
@@ -380,7 +428,7 @@ function header(selection: Selection): {
   switch (selection.kind) {
     case 'station':
       return {
-        title: selection.station.name,
+        title: stationTitle(selection.station),
         subtitle: `TMS station · ${selection.station.id}`,
         badgeClass: '',
         Icon: Gauge,
@@ -418,13 +466,13 @@ function header(selection: Selection): {
 
 /**
  * The live number this selection is watched for, in the row the peek shows. A
- * TMS station's is the map marker itself: both directions' speeds, each in its
- * own congestion colour, split by a hairline the way the marker's halves are.
+ * TMS station's is what the map draws: both directions' speeds, each in its own
+ * congestion colour, split by a hairline.
  */
 function Readout({ selection, theme }: { selection: Selection; theme: Theme }) {
   switch (selection.kind) {
     case 'station': {
-      const [dir1, dir2] = directionalStatuses(selection.station);
+      const [dir1, dir2] = directionFlows(selection.station);
       const colors = congestionColors(theme);
       return (
         <div className="vessel-readout">
@@ -438,7 +486,7 @@ function Readout({ selection, theme }: { selection: Selection; theme: Theme }) {
             </span>
             <small>km/h</small>
           </span>
-          <span className="readout-sub">{stationVolume(selection.station)} /5 min</span>
+          <span className="readout-sub">{stationVolume(selection.station)}/h</span>
         </div>
       );
     }
@@ -528,7 +576,7 @@ export const DetailPanel: React.FC<DetailPanelProps> = ({
           </div>
 
           {selection.kind === 'station' && (
-            <StationDetail station={selection.station} theme={theme} isMobile={isMobile} />
+            <StationDetail station={selection.station} theme={theme} />
           )}
           {selection.kind === 'parking' && <ParkingDetail facility={selection.facility} isMobile={isMobile} />}
           {selection.kind === 'camera' && <CameraDetail camera={selection.camera} isMobile={isMobile} />}
