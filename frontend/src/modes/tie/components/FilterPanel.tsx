@@ -20,6 +20,7 @@ import { Panel } from '../../../shared/components/Panel';
 import { BackToSelection } from '../../../shared/components/SheetViewSwitch';
 import { EntitySearch, type SearchItem } from '../../../shared/components/EntitySearch';
 import { type LayerKey, type LayerVisibility, LAYER_ORDER, LAYER_LABELS } from '../lib/layers';
+import { type FlowMetric, FLOW_METRICS, flowLegend } from '../lib/flow';
 import type { Theme } from '../lib/theme';
 
 interface FilterPanelProps {
@@ -31,6 +32,8 @@ interface FilterPanelProps {
   onBackToSelection?: () => void;
   visibility: LayerVisibility;
   onToggleLayer: (key: LayerKey) => void;
+  metric: FlowMetric;
+  onMetricChange: (metric: FlowMetric) => void;
   theme: Theme;
   onToggleTheme: () => void;
   isCollapsed: boolean;
@@ -69,6 +72,8 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
   onBackToSelection,
   visibility,
   onToggleLayer,
+  metric,
+  onMetricChange,
   theme,
   onToggleTheme,
   isCollapsed,
@@ -145,6 +150,34 @@ export const FilterPanel: React.FC<FilterPanelProps> = ({
           )}
 
           <div className="filter-scroll-area">
+            {visibility.stations && (
+              <>
+                <div className="filter-section-title">Colour traffic by</div>
+                <div className="layer-toggles metric-toggles">
+                  {FLOW_METRICS.map(({ id, label, hint }) => (
+                    <button
+                      key={id}
+                      className={`layer-toggle ${metric === id ? 'on' : ''}`}
+                      onClick={() => onMetricChange(id)}
+                      aria-pressed={metric === id}
+                      title={hint}
+                    >
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+                <ul className="flow-legend">
+                  {flowLegend(metric, theme).map(entry => (
+                    <li key={entry.label}>
+                      <i style={{ background: entry.color }} />
+                      {entry.label}
+                    </li>
+                  ))}
+                  <li className="flow-legend-note">Wider line, more vehicles</li>
+                </ul>
+              </>
+            )}
+
             {/* On a phone the layers are the filter strip on the map, where you
                 can see what switching one off actually did. */}
             {asRail && (

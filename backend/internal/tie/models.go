@@ -35,7 +35,6 @@ type TmsDataResponse struct {
 
 type TmsStationData struct {
 	ID           int           `json:"id"`
-	MeasuredTime string        `json:"measuredTime"`
 	SensorValues []SensorValue `json:"sensorValues"`
 }
 
@@ -47,7 +46,19 @@ type SensorValue struct {
 	// Unit is filled in from Digitraffic's sensor metadata (e.g. "km/h",
 	// "kpl/h"); Digitraffic's own live data endpoint doesn't include it.
 	Unit string `json:"unit,omitempty"`
+	// MeasuredTime is read from the feed, folded into the station's own
+	// measuredTime and cleared, so it is not repeated for every sensor.
+	MeasuredTime string `json:"measuredTime,omitempty"`
 }
+
+// The rolling 5-minute direction sensors, matched by id because shortNames are
+// ambiguous (see traffic.ts, which reads the same ones).
+const (
+	sensorVolumeDir1 = 5116
+	sensorVolumeDir2 = 5119
+	sensorSpeedDir1  = 5122
+	sensorSpeedDir2  = 5125
+)
 
 // SensorMeta is the static (rarely changing) description/unit for a sensor
 // id, fetched separately from /api/tms/v1/sensors since the live data
@@ -79,6 +90,14 @@ type StationWithData struct {
 	// speed coloring, since Digitraffic doesn't expose static speed limits directly.
 	FreeFlow1 *float64 `json:"freeFlow1,omitempty"`
 	FreeFlow2 *float64 `json:"freeFlow2,omitempty"`
+	// DisplayName is the readable name ("Road 51 Espoo Soukka"), and
+	// Direction1/2 the town each direction leads to. Empty until fetched.
+	DisplayName string `json:"displayName,omitempty"`
+	Direction1  string `json:"direction1,omitempty"`
+	Direction2  string `json:"direction2,omitempty"`
+	// MeasuredTime is when the live readings were taken. A station can keep
+	// serving its last values for hours after it goes quiet.
+	MeasuredTime string `json:"measuredTime,omitempty"`
 }
 
 // Sensor constants (road bearing, seasonal free-flow speed) per station.

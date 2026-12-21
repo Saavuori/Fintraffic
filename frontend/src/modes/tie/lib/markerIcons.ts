@@ -7,7 +7,7 @@ import { type MaintenanceCategory, MAINTENANCE_CATEGORIES, maintenanceColors } f
 import { poiColors } from './layers';
 import { SPEED_SIGN_RING } from './speedLimits';
 import { type Theme, MARKER_STROKE } from './theme';
-import { type CongestionLevel, CONGESTION_LEVELS, congestionColors } from './traffic';
+import { flowPalette } from './flow';
 
 // Each POI category gets a distinct silhouette so they can be told apart at a
 // glance instead of reading as identically-shaped colored dots. Icons are drawn
@@ -35,14 +35,14 @@ function render(draw: (ctx: CanvasRenderingContext2D) => void): IconImage {
 }
 
 /** Fill the current path with a soft drop shadow, then outline it. */
-function paint(ctx: CanvasRenderingContext2D, fill: string, stroke: string) {
+function paint(ctx: CanvasRenderingContext2D, fill: string, stroke: string, strokeWidth = STROKE_WIDTH) {
   ctx.save();
   ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
   ctx.shadowBlur = 3;
   ctx.fillStyle = fill;
   ctx.fill();
   ctx.restore();
-  ctx.lineWidth = STROKE_WIDTH;
+  ctx.lineWidth = strokeWidth;
   ctx.strokeStyle = stroke;
   ctx.lineJoin = 'round';
   ctx.stroke();
@@ -209,58 +209,26 @@ export function vehicleIconId(category: MaintenanceCategory, heading: boolean): 
   return `vehicle-${category}-${heading ? 'arrow' : 'dot'}-icon`;
 }
 
-/** Disc split down the middle — a TMS station, with each half tinted by one
- *  direction's congestion level so a road that's fine one way and slow the
- *  other doesn't get hidden behind a single worst-case color. The split is
- *  rotated (via icon-rotate, map-aligned) to the station's road bearing, so
- *  the divider runs parallel to the road — visually separating the two
- *  carriageways the way they actually sit side by side. */
-function stationIcon(dir1Color: string, dir2Color: string, stroke: string): IconImage {
+/** Arrowhead pointing up — one direction of travel at a TMS station. The map
+ *  rotates it to the road's bearing and sets it to the right of the road's
+ *  centre, where that direction actually drives. */
+function flowArrowIcon(fill: string, stroke: string): IconImage {
   return render(ctx => {
-    const cx = SIZE / 2;
-    const cy = SIZE / 2;
-    const r = SIZE / 2 - MARGIN;
-
-    // Drop shadow for the whole disc, drawn before the halves are clipped in
-    // so it isn't cut off along with them.
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-    ctx.shadowBlur = 3;
+    const c = SIZE / 2;
     ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = '#000000';
-    ctx.fill();
-    ctx.restore();
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.fillStyle = dir1Color;
-    ctx.fillRect(cx - r, cy - r, r, r * 2);
-    ctx.fillStyle = dir2Color;
-    ctx.fillRect(cx, cy - r, r, r * 2);
-    ctx.restore();
-
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.lineWidth = STROKE_WIDTH;
-    ctx.strokeStyle = stroke;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - r);
-    ctx.lineTo(cx, cy + r);
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = stroke;
-    ctx.stroke();
+    ctx.moveTo(c, 5);
+    ctx.lineTo(c + 14, SIZE - 6);
+    ctx.lineTo(c, SIZE - 13);
+    ctx.lineTo(c - 14, SIZE - 6);
+    ctx.closePath();
+    paint(ctx, fill, stroke, 1.5);
   });
 }
 
-/** MapLibre image id for a station's two-direction icon; pairs with the
- *  icon-image concat expression in the stations layer. */
-export function stationIconId(dir1: CongestionLevel, dir2: CongestionLevel): string {
-  return `station-${dir1}-${dir2}-icon`;
+/** MapLibre image id for an arrow of one colour; the arrows layer builds the
+ *  same id from its `color` property. */
+export function flowArrowIconId(color: string): string {
+  return `flow-arrow-${color}`;
 }
 
 /** Red-ringed white disc with the limit baked in — a miniature speed-limit
@@ -335,14 +303,11 @@ export function registerMarkerIcons(m: maplibregl.Map, theme: Theme) {
   const poi = poiColors(theme);
   const parking = parkingColors(theme);
   const charging = chargingColors(theme);
-  const congestion = congestionColors(theme);
   const roadWeather = roadWeatherColors(theme);
   const maintenance = maintenanceColors(theme);
 
-  for (const dir1 of CONGESTION_LEVELS) {
-    for (const dir2 of CONGESTION_LEVELS) {
-      add(stationIconId(dir1, dir2), stationIcon(congestion[dir1], congestion[dir2], stroke));
-    }
+  for (const color of flowPalette(theme)) {
+    add(flowArrowIconId(color), flowArrowIcon(color, stroke));
   }
 
   for (const level of ROAD_WEATHER_LEVELS) {

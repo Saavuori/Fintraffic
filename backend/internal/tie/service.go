@@ -249,6 +249,24 @@ func (s *Service) pollCharging(ctx context.Context) {
 	}
 }
 
+// latestMeasurement is when the station last reported a rolling direction
+// reading, or any reading if it has none of those.
+func latestMeasurement(values []SensorValue) string {
+	var rolling, latest string
+	for _, v := range values {
+		// RFC 3339 in UTC throughout, so string order is time order.
+		latest = max(latest, v.MeasuredTime)
+		switch v.ID {
+		case sensorVolumeDir1, sensorVolumeDir2, sensorSpeedDir1, sensorSpeedDir2:
+			rolling = max(rolling, v.MeasuredTime)
+		}
+	}
+	if rolling != "" {
+		return rolling
+	}
+	return latest
+}
+
 func (s *Service) pollTMS(ctx context.Context) {
 	for {
 		metadata, err := FetchTMSMetadata(ctx)
@@ -277,6 +295,9 @@ func (s *Service) pollTMS(ctx context.Context) {
 		sensorDescriptions := s.sensorMeta
 		s.sensorMetaMu.RUnlock()
 
+		details, _ := s.store.GetStationDetails(ctx)
+		flow, _ := s.store.GetFlow(ctx)
+
 		var combined []StationWithData
 		for _, d := range data {
 			meta, ok := metadata[d.ID]
@@ -285,11 +306,13 @@ func (s *Service) pollTMS(ctx context.Context) {
 			}
 
 			sensorValues := d.SensorValues
+			measured := latestMeasurement(sensorValues)
 			for i, sv := range sensorValues {
 				if m, ok := sensorDescriptions[sv.ID]; ok {
 					sensorValues[i].SensorValueDescriptionFI = m.DescriptionFI
 					sensorValues[i].Unit = m.Unit
 				}
+				sensorValues[i].MeasuredTime = ""
 			}
 
 			station := StationWithData{
@@ -298,12 +321,22 @@ func (s *Service) pollTMS(ctx context.Context) {
 				Longitude: meta.Geometry.Coordinates[0],
 				Latitude:  meta.Geometry.Coordinates[1],
 				Data:      sensorValues,
+
+				MeasuredTime: measured,
+				DisplayName:  details[d.ID].Name,
+				Direction1:   details[d.ID].Direction1,
+				Direction2:   details[d.ID].Direction2,
 			}
 
 			if c, ok := constants[d.ID]; ok {
 				station.Bearing = c.Bearing
 				station.FreeFlow1 = c.FreeFlow1
 				station.FreeFlow2 = c.FreeFlow2
+			}
+			// The road itself beats the station's constant, which is missing for
+			// some stations and points the wrong way for about twenty.
+			if b, ok := flow.Bearings[d.ID]; ok {
+				station.Bearing = &b
 			}
 
 			combined = append(combined, station)
@@ -357,6 +390,11 @@ func (s *Service) Start(ctx context.Context) error {
 	// TMS traffic-measurement stations, the primary layer.
 	go s.pollTMS(ctx)
 
+	// Slow-moving context for it: where each direction leads, and the stretch
+	// of road each station's reading is drawn along.
+	go s.pollStationDetails(ctx)
+	go s.pollFlow(ctx)
+
 	return nil
 }
 
@@ -368,6 +406,7 @@ func (s *Service) Name() string { return "tie" }
 // Register mounts the tie routes under /api/tie/.
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tie/tms", s.handlers.TMS)
+	mux.HandleFunc("GET /api/tie/flow", s.handlers.Flow)
 	mux.HandleFunc("GET /api/tie/roadworks", s.handlers.POIs("roadworks"))
 	mux.HandleFunc("GET /api/tie/incidents", s.handlers.POIs("incidents"))
 	mux.HandleFunc("GET /api/tie/speedlimits", s.handlers.SpeedSigns)

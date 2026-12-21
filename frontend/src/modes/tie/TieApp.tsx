@@ -15,7 +15,8 @@ import { EntitySearch, type SearchItem } from '../../shared/components/EntitySea
 import { FilterStrip, type FilterChip } from '../../shared/components/FilterStrip';
 import { MapButton } from '../../shared/components/MapButton';
 import { type Theme } from './lib/theme';
-import { congestionColors, directionalStatuses, type Station } from './lib/traffic';
+import { congestionColors, directionFlows, stationTitle, type Station } from './lib/traffic';
+import { type FlowMetric } from './lib/flow';
 import { parkingColors, parkingLevel, type ParkingFacility } from './lib/parking';
 import { weathercamColor, type WeathercamStation } from './lib/weathercam';
 import { chargingColors, chargingLevel, type ChargingStation } from './lib/charging';
@@ -28,6 +29,7 @@ import {
 import {
   type LayerKey,
   type LayerVisibility,
+  ALL_LAYERS_VISIBLE,
   DEFAULT_LAYER_VISIBILITY,
   LAYER_ORDER,
   LAYER_LABELS,
@@ -35,6 +37,15 @@ import {
 import './tie.css';
 
 const EMPTY_DATA: TieData = { stations: [], facilities: [], cameras: [], chargers: [], weather: [] };
+
+/** The layer each kind of search result is drawn on. */
+const SEARCH_LAYERS: Record<string, LayerKey> = {
+  station: 'stations',
+  parking: 'parking',
+  camera: 'weathercams',
+  charger: 'charging',
+  weather: 'weather',
+};
 
 /** Search/sheet key for a selection, e.g. "camera:C01502". */
 function selectionId(selection: Selection): string {
@@ -55,7 +66,7 @@ function selectionId(selection: Selection): string {
 function selectionName(selection: Selection): string {
   switch (selection.kind) {
     case 'station':
-      return selection.station.name;
+      return stationTitle(selection.station);
     case 'parking':
       return selection.facility.name;
     case 'camera':
@@ -79,6 +90,7 @@ function TieApp({ theme, onToggleTheme }: TieAppProps) {
   const shortLandscape = useMediaQuery(SHORT_LANDSCAPE_QUERY);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [layerVisibility, setLayerVisibility] = useState<LayerVisibility>(DEFAULT_LAYER_VISIBILITY);
+  const [metric, setMetric] = useState<FlowMetric>('speed');
   // The map's feeds, mirrored here so search can reach them.
   const [data, setData] = useState<TieData>(EMPTY_DATA);
 
@@ -140,13 +152,13 @@ function TieApp({ theme, onToggleTheme }: TieAppProps) {
     const roadWeather = roadWeatherColors(theme);
     const items: SearchItem[] = [];
     for (const s of data.stations) {
-      const [dir1] = directionalStatuses(s);
+      const [dir1] = directionFlows(s);
       items.push({
         id: `station:${s.id}`,
-        label: s.name,
+        label: stationTitle(s),
         meta: 'TMS',
         accent: congestion[dir1.level],
-        haystack: `${s.name} ${s.id}`.toLowerCase(),
+        haystack: `${stationTitle(s)} ${s.name} ${s.id}`.toLowerCase(),
       });
     }
     for (const f of data.facilities) {
@@ -194,6 +206,9 @@ function TieApp({ theme, onToggleTheme }: TieAppProps) {
       const sep = id.indexOf(':');
       const kind = id.slice(0, sep);
       const key = id.slice(sep + 1);
+      // Search covers hidden layers too, so show the one the pick is on.
+      const layer = SEARCH_LAYERS[kind];
+      if (layer) setLayerVisibility(prev => (prev[layer] ? prev : { ...prev, [layer]: true }));
       if (kind === 'station') {
         const station = data.stations.find(s => String(s.id) === key);
         if (station) onSelectStation(station);
@@ -239,7 +254,7 @@ function TieApp({ theme, onToggleTheme }: TieAppProps) {
     [layerVisibility]
   );
 
-  const showAllLayers = useCallback(() => setLayerVisibility(DEFAULT_LAYER_VISIBILITY), []);
+  const showAllLayers = useCallback(() => setLayerVisibility(ALL_LAYERS_VISIBLE), []);
 
   return (
     <div className="dashboard-container mode-tie">
@@ -251,6 +266,7 @@ function TieApp({ theme, onToggleTheme }: TieAppProps) {
         onSelectWeather={onSelectWeather}
         onDataUpdate={mergeData}
         visibility={layerVisibility}
+        metric={metric}
         theme={theme}
       />
 
@@ -287,6 +303,8 @@ function TieApp({ theme, onToggleTheme }: TieAppProps) {
         onPickSearchResult={pickSearchResult}
         visibility={layerVisibility}
         onToggleLayer={toggleLayer}
+        metric={metric}
+        onMetricChange={setMetric}
         theme={theme}
         onToggleTheme={onToggleTheme}
         isCollapsed={isFilterCollapsed}

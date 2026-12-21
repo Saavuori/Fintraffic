@@ -27,6 +27,8 @@ type Store struct {
 	speedSignFallback  []VariableSpeedSign
 	weatherFallback    []WeatherStationObs
 	maintFallback      *MaintenanceSnapshot
+	flowFallback       *FlowSnapshot
+	detailsFallback    map[int]StationDetail
 }
 
 const (
@@ -39,6 +41,11 @@ const (
 	weatherKey    = "fintraffic:tie:weather"
 	maintKey      = "fintraffic:tie:maintenance"
 
+	// Versioned: bump when the way stretches are built changes, or a deploy
+	// keeps serving the old geometry until it ages out.
+	flowKey    = "fintraffic:tie:flow:v1"
+	detailsKey = "fintraffic:tie:station-details:v1"
+
 	// TTLs are generous relative to the poll cadence — they exist to stop truly
 	// ancient data being served forever if a poller dies, not to force refreshes.
 	tmsTTL        = 5 * time.Minute
@@ -49,6 +56,9 @@ const (
 	speedSignTTL  = 10 * time.Minute
 	weatherTTL    = 30 * time.Minute
 	maintTTL      = 10 * time.Minute
+	// Expensive to rebuild and nearly static; freshness is tracked inside.
+	flowTTL    = 30 * 24 * time.Hour
+	detailsTTL = 30 * 24 * time.Hour
 )
 
 func NewStore(c cache.Cache) *Store {
@@ -212,4 +222,53 @@ func (s *Store) GetMaintenanceData(ctx context.Context) (MaintenanceSnapshot, bo
 		return MaintenanceSnapshot{}, false
 	}
 	return *s.maintFallback, true
+}
+
+func (s *Store) SetFlow(ctx context.Context, data FlowSnapshot) {
+	s.mu.Lock()
+	s.flowFallback = &data
+	s.mu.Unlock()
+	s.set(ctx, flowKey, data, flowTTL)
+}
+
+// GetFlow reads this process's copy first, unlike the live feeds: the geometry
+// is large and changes weekly, and the TMS poll asks for it every minute.
+func (s *Store) GetFlow(ctx context.Context) (FlowSnapshot, bool) {
+	s.mu.RLock()
+	local := s.flowFallback
+	s.mu.RUnlock()
+	if local != nil {
+		return *local, true
+	}
+	data, ok := getJSON[FlowSnapshot](ctx, s, flowKey)
+	if ok {
+		s.mu.Lock()
+		s.flowFallback = &data
+		s.mu.Unlock()
+	}
+	return data, ok
+}
+
+func (s *Store) SetStationDetails(ctx context.Context, data map[int]StationDetail) {
+	s.mu.Lock()
+	s.detailsFallback = data
+	s.mu.Unlock()
+	s.set(ctx, detailsKey, data, detailsTTL)
+}
+
+// GetStationDetails is local-first for the same reason as GetFlow.
+func (s *Store) GetStationDetails(ctx context.Context) (map[int]StationDetail, bool) {
+	s.mu.RLock()
+	local := s.detailsFallback
+	s.mu.RUnlock()
+	if local != nil {
+		return local, true
+	}
+	data, ok := getJSON[map[int]StationDetail](ctx, s, detailsKey)
+	if ok {
+		s.mu.Lock()
+		s.detailsFallback = data
+		s.mu.Unlock()
+	}
+	return data, ok
 }

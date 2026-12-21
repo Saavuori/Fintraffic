@@ -2,12 +2,14 @@ import React, { useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import type { MapGeoJSONFeature } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { type Station } from '../lib/traffic';
 import {
-  type Station,
-  type DirectionalStatus,
-  directionalStatuses,
-  stationVolume,
-} from '../lib/traffic';
+  type FlowMetric,
+  type FlowStretches,
+  stationHoverHTML,
+  toArrowGeoJSON,
+  toRibbonGeoJSON,
+} from '../lib/flow';
 import { type ParkingFacility, parkingLevel } from '../lib/parking';
 import { type WeathercamStation } from '../lib/weathercam';
 import {
@@ -55,13 +57,18 @@ interface MapProps {
   onSelectCharger: (charger: ChargingStation) => void;
   onSelectWeather: (station: RoadWeatherStation) => void;
   visibility: LayerVisibility;
+  /** What the traffic ribbons and arrows are coloured by. */
+  metric: FlowMetric;
   theme: Theme;
   /** Fired per feed as it lands, with just that feed's slice. */
   onDataUpdate?: (patch: Partial<TieData>) => void;
 }
 
 const STATIONS_SOURCE = 'tms-stations';
-const STATIONS_LAYER = 'tms-stations-circles';
+const STATIONS_LAYER = 'tms-stations-arrows';
+const STATION_LABELS_LAYER = 'tms-stations-labels';
+const FLOW_SOURCE = 'traffic-flow';
+const FLOW_LAYER = 'traffic-flow-ribbons';
 const ROADWORKS_SOURCE = 'roadworks';
 const INCIDENTS_SOURCE = 'incidents';
 const PARKING_SOURCE = 'parking-facilities';
@@ -80,7 +87,7 @@ const TRAILS_SOURCE = 'maintenance-trails';
 const TRAILS_LAYER = 'maintenance-trails-line';
 
 const LAYER_IDS: Record<LayerKey, string[]> = {
-  stations: [STATIONS_LAYER],
+  stations: [FLOW_LAYER, STATIONS_LAYER, STATION_LABELS_LAYER],
   roadworks: ['roadworks-line', 'roadworks-point'],
   incidents: ['incidents-line', 'incidents-point'],
   speedlimits: [SPEEDLIMIT_LAYER],
@@ -170,27 +177,6 @@ function toTrailsGeoJSON(
   };
 }
 
-function toStationsGeoJSON(stations: Station[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
-  return {
-    type: 'FeatureCollection',
-    features: stations.map(station => {
-      const [dir1, dir2] = directionalStatuses(station);
-      const volume = stationVolume(station);
-      return {
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates: [station.longitude, station.latitude] },
-        properties: {
-          id: station.id,
-          level1: dir1.level,
-          level2: dir2.level,
-          volume,
-          bearing: station.bearing ?? 0,
-        },
-      };
-    }),
-  };
-}
-
 function setLayersVisible(m: maplibregl.Map, layerIds: string[], visible: boolean) {
   for (const id of layerIds) {
     if (m.getLayer(id)) {
@@ -210,6 +196,7 @@ const Map: React.FC<MapProps> = ({
   onSelectCharger,
   onSelectWeather,
   visibility,
+  metric,
   theme,
   onDataUpdate,
 }) => {
@@ -246,6 +233,11 @@ const Map: React.FC<MapProps> = ({
   // Same trick for the theme: the fetch closures bake paint colors in at
   // add-time, so they read the current theme rather than the mounted one.
   const themeRef = useRef(theme);
+  // And for the metric, which the station poll colours by.
+  const metricRef = useRef(metric);
+  const flowRef = useRef<FlowStretches | null>(null);
+  // Set by the mount effect; redraws the traffic from what is already fetched.
+  const drawTrafficRef = useRef<(() => void) | null>(null);
   // Theme whose basemap style is currently loaded, so the effect below can tell
   // a real switch from its own first run (the map mounts with the right style).
   const styleThemeRef = useRef(theme);
@@ -300,6 +292,11 @@ const Map: React.FC<MapProps> = ({
   }, [visibility]);
 
   useEffect(() => {
+    metricRef.current = metric;
+    drawTrafficRef.current?.();
+  }, [metric]);
+
+  useEffect(() => {
     if (map.current || !mapContainer.current) return;
 
     const m = new maplibregl.Map({
@@ -313,7 +310,10 @@ const Map: React.FC<MapProps> = ({
       attributionControl: false,
     });
     map.current = m;
-    m.addControl(new CollapsedAttributionControl(), 'bottom-left');
+    m.addControl(
+      new CollapsedAttributionControl({ customAttribution: 'Road network: Väylävirasto (CC BY 4.0)' }),
+      'bottom-left'
+    );
 
     hoverPopupRef.current = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12 });
     clickPopupRef.current = new maplibregl.Popup({ closeButton: true, offset: 12, maxWidth: '280px' });
@@ -396,8 +396,13 @@ const Map: React.FC<MapProps> = ({
           id: `${sourceId}-line`,
           type: 'line',
           source: sourceId,
-          layout: { 'line-cap': 'round' },
-          paint: { 'line-color': lineColor, 'line-width': 4, 'line-opacity': 0.85 },
+          // Dashed, so an amber road work is not read as amber traffic.
+          paint: {
+            'line-color': lineColor,
+            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2, 11, 4],
+            'line-opacity': 0.85,
+            'line-dasharray': [1.2, 0.8],
+          },
         });
         m.addLayer({
           id: `${sourceId}-point`,
@@ -423,105 +428,175 @@ const Map: React.FC<MapProps> = ({
       }
     };
 
-    const directionHoverLine = (label: string, d: DirectionalStatus): string => {
-      if (d.speed === null) return `${label}: no data`;
-      const freeFlowText = d.freeFlow !== null ? ` (free-flow ${Math.round(d.freeFlow)} km/h)` : '';
-      return `${label}: ${Math.round(d.speed)} km/h${freeFlowText}`;
-    };
+    const bindStationInteractions = (layerId: string) => bindOnce(layerId, () => {
+      // A ribbon runs under everything else, so it only answers where nothing
+      // more specific does.
+      const stationAt = (e: maplibregl.MapLayerMouseEvent): Station | undefined => {
+        const feature = e.features?.[0] as MapGeoJSONFeature | undefined;
+        if (!feature) return undefined;
+        if (layerId === FLOW_LAYER) {
+          const above = LAYER_ORDER.flatMap(key => LAYER_IDS[key]).filter(id => id !== FLOW_LAYER && m.getLayer(id));
+          if (m.queryRenderedFeatures(e.point, { layers: above }).length > 0) return undefined;
+        }
+        return stationsById.current.get((feature.properties as { id: number }).id);
+      };
 
-    const buildStationHoverHTML = (station: Station): string => {
-      const [dir1, dir2] = directionalStatuses(station);
-      return (
-        `<strong>${station.name}</strong><br/>` +
-        `${directionHoverLine('Direction 1', dir1)}<br/>` +
-        `${directionHoverLine('Direction 2', dir2)}`
+      m.on('mouseenter', layerId, () => {
+        m.getCanvas().style.cursor = 'pointer';
+      });
+
+      m.on('mouseleave', layerId, () => {
+        m.getCanvas().style.cursor = '';
+        hoverPopupRef.current?.remove();
+      });
+
+      if (HOVER_CAPABLE) m.on('mousemove', layerId, e => {
+        const station = stationAt(e);
+        if (!station) return;
+        hoverPopupRef.current
+          ?.setLngLat(layerId === FLOW_LAYER ? e.lngLat : [station.longitude, station.latitude])
+          .setHTML(stationHoverHTML(station, Date.now()))
+          .addTo(m);
+      });
+
+      m.on('click', layerId, e => {
+        const station = stationAt(e);
+        if (!station) return;
+        callbacksRef.current.onSelectStation(station);
+        m.flyTo({
+          center: [station.longitude, station.latitude],
+          zoom: Math.max(m.getZoom(), 12),
+          essential: true,
+        });
+      });
+    });
+
+    // Joins the latest readings to the road geometry and draws both. Cheap
+    // enough to rerun whole on every poll, metric change and turn of the map.
+    const drawTraffic = () => {
+      if (!styleReadyRef.current || stationsById.current.size === 0) return;
+      const now = Date.now();
+      const ribbons = toRibbonGeoJSON(
+        flowRef.current ?? { type: 'FeatureCollection', complete: false, features: [] },
+        stationsById.current,
+        metricRef.current,
+        themeRef.current,
+        now
       );
+      const arrows = toArrowGeoJSON(
+        stationsById.current.values(),
+        metricRef.current,
+        themeRef.current,
+        now,
+        m.getBearing()
+      );
+
+      const flowSource = m.getSource(FLOW_SOURCE) as maplibregl.GeoJSONSource | undefined;
+      const stationsSource = m.getSource(STATIONS_SOURCE) as maplibregl.GeoJSONSource | undefined;
+      if (flowSource && stationsSource) {
+        flowSource.setData(ribbons);
+        stationsSource.setData(arrows);
+        return;
+      }
+
+      m.addSource(FLOW_SOURCE, { type: 'geojson', data: ribbons });
+      m.addSource(STATIONS_SOURCE, { type: 'geojson', data: arrows });
+
+      // Ribbon width at a zoom, and the shift that puts the ribbon wholly on
+      // its own side of the centre line (geometry runs in the direction of
+      // travel, so positive is the driver's right).
+      const width = (scale: number): maplibregl.ExpressionSpecification => ['*', ['get', 'weight'], scale];
+      const shift = (scale: number): maplibregl.ExpressionSpecification => [
+        '+', ['*', ['get', 'weight'], scale / 2], 0.6,
+      ];
+      m.addLayer(
+        {
+          id: FLOW_LAYER,
+          type: 'line',
+          source: FLOW_SOURCE,
+          layout: { 'line-join': 'round' },
+          paint: {
+            'line-color': ['get', 'color'],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 5, width(1.2), 9, width(1.4), 14, width(3)],
+            'line-offset': ['interpolate', ['linear'], ['zoom'], 5, shift(1.2), 9, shift(1.4), 14, shift(3)],
+            // Fades with distance from the station: the reading is a point
+            // measurement, and says less the farther out it is drawn.
+            'line-opacity': ['match', ['get', 'band'], 0, 0.9, 1, 0.5, 0.22],
+          },
+        },
+        // Under the basemap's own place and road names.
+        m.getStyle().layers.find(layer => layer.type === 'symbol')?.id
+      );
+      m.addLayer({
+        id: STATIONS_LAYER,
+        type: 'symbol',
+        source: STATIONS_SOURCE,
+        // Farther out the arrows would cover the ribbons they belong to.
+        minzoom: 7.5,
+        layout: {
+          'icon-image': ['concat', 'flow-arrow-', ['get', 'color']],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 7.5, 0.4, 11, 0.85, 14, 1.2],
+          'icon-rotate': ['get', 'heading'],
+          'icon-rotation-alignment': 'map',
+          // Turns with the arrow, so +x is the driver's right both ways.
+          'icon-offset': [9, 0],
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+        },
+        paint: { 'icon-opacity': ['case', ['get', 'stale'], 0.45, 1] },
+      });
+      m.addLayer({
+        id: STATION_LABELS_LAYER,
+        type: 'symbol',
+        source: STATIONS_SOURCE,
+        minzoom: 8,
+        layout: {
+          'text-field': [
+            'step', ['zoom'],
+            ['get', 'short'],
+            10, ['get', 'medium'],
+            12, ['get', 'full'],
+          ],
+          'text-font': ['Montserrat Medium'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 8, 10, 13, 12.5],
+          'text-anchor': ['get', 'anchor'],
+          'text-offset': ['array', 'number', 2, ['get', 'offset']],
+          'text-justify': 'auto',
+          'text-max-width': 30,
+          'symbol-sort-key': ['get', 'priority'],
+        },
+        paint: {
+          'text-color': ['get', 'color'],
+          'text-halo-color': themeRef.current === 'dark' ? '#0b0f14' : '#ffffff',
+          'text-halo-width': 1.6,
+        },
+      });
+      setLayersVisible(m, LAYER_IDS.stations, visibilityRef.current.stations);
+      bindStationInteractions(FLOW_LAYER);
+      bindStationInteractions(STATIONS_LAYER);
+    };
+    drawTrafficRef.current = drawTraffic;
+
+    const fetchFlow = async () => {
+      try {
+        const res = await fetch('/api/tie/flow');
+        if (!res.ok) return; // still being built; the interval asks again
+        flowRef.current = await res.json();
+        drawTraffic();
+      } catch (err) {
+        console.error('Failed to fetch traffic-flow geometry', err);
+      }
     };
 
     const fetchStations = async () => {
       try {
         const res = await fetch('/api/tie/tms');
+        if (!res.ok) return; // cold start; the next poll picks it up
         const stations: Station[] = await res.json();
 
         stationsById.current = new globalThis.Map(stations.map(s => [s.id, s]));
         callbacksRef.current.onDataUpdate?.({ stations });
-
-        const stationsGeojson = toStationsGeoJSON(stations);
-        const stationsSource = m.getSource(STATIONS_SOURCE) as maplibregl.GeoJSONSource | undefined;
-        if (stationsSource) {
-          stationsSource.setData(stationsGeojson);
-          return;
-        }
-
-        if (!styleReadyRef.current) return;
-
-        m.addSource(STATIONS_SOURCE, { type: 'geojson', data: stationsGeojson });
-        m.addLayer({
-          id: STATIONS_LAYER,
-          type: 'symbol',
-          source: STATIONS_SOURCE,
-          layout: {
-            // Split disc, left half = direction 1's level, right half =
-            // direction 2's, one pre-rendered image per level combination
-            // (see registerMarkerIcons/stationIconId).
-            'icon-image': ['concat', 'station-', ['get', 'level1'], '-', ['get', 'level2'], '-icon'],
-            'icon-size': [
-              'interpolate', ['linear'], ['get', 'volume'],
-              0, 0.5,
-              100, 0.875,
-              500, 1.5,
-              1500, 2.25,
-            ],
-            // Rotated to the road's own bearing (map-aligned, so it turns
-            // with the map, not the screen) so the split runs parallel to
-            // the road, separating the two carriageways as they actually
-            // sit rather than at an arbitrary angle.
-            'icon-rotate': ['get', 'bearing'],
-            'icon-rotation-alignment': 'map',
-            'icon-allow-overlap': true,
-            'icon-ignore-placement': true,
-          },
-        });
-        setLayersVisible(m, LAYER_IDS.stations, visibilityRef.current.stations);
-
-        bindOnce(STATIONS_LAYER, () => {
-          m.on('mouseenter', STATIONS_LAYER, () => {
-            m.getCanvas().style.cursor = 'pointer';
-          });
-
-          m.on('mouseleave', STATIONS_LAYER, () => {
-            m.getCanvas().style.cursor = '';
-            hoverPopupRef.current?.remove();
-          });
-
-          if (HOVER_CAPABLE) m.on('mousemove', STATIONS_LAYER, e => {
-            const feature = e.features?.[0] as MapGeoJSONFeature | undefined;
-            if (!feature || feature.geometry.type !== 'Point') return;
-            const props = feature.properties as { id: number };
-            const station = stationsById.current.get(props.id);
-            if (!station) return;
-
-            hoverPopupRef.current
-              ?.setLngLat(feature.geometry.coordinates as [number, number])
-              .setHTML(buildStationHoverHTML(station))
-              .addTo(m);
-          });
-
-          m.on('click', STATIONS_LAYER, e => {
-            const feature = e.features?.[0] as MapGeoJSONFeature | undefined;
-            if (!feature) return;
-            const props = feature.properties as { id: number };
-            const station = stationsById.current.get(props.id);
-            if (!station) return;
-
-            callbacksRef.current.onSelectStation(station);
-            m.flyTo({
-              center: [station.longitude, station.latitude],
-              zoom: 12,
-              essential: true,
-            });
-          });
-        });
+        drawTraffic();
       } catch (err) {
         console.error('Failed to fetch TMS data', err);
       }
@@ -949,7 +1024,7 @@ const Map: React.FC<MapProps> = ({
         m.addSource(TRAILS_SOURCE, { type: 'geojson', data: trails });
         m.addSource(VEHICLES_SOURCE, { type: 'geojson', data: vehicles });
         // Trails go under the station markers so a ploughed motorway doesn't
-        // bury the TMS discs along it.
+        // bury the traffic arrows along it.
         m.addLayer(
           {
             id: TRAILS_LAYER,
@@ -1044,6 +1119,7 @@ const Map: React.FC<MapProps> = ({
 
       // Sequenced so the stations/road layers are always added (and thus
       // stacked below) before the POI layers, regardless of fetch timing.
+      if (!flowRef.current) fetchFlow();
       fetchStations().then(() => {
         fetchRoadworks();
         fetchIncidents();
@@ -1063,6 +1139,15 @@ const Map: React.FC<MapProps> = ({
 
       // Registered once — a theme swap reinstalls layers, not timers.
       intervalIds.push(setInterval(fetchStations, 60000));
+      // The road geometry is static once whole; a freshly started backend
+      // hands it out in parts.
+      intervalIds.push(
+        setInterval(() => {
+          if (!flowRef.current?.complete) fetchFlow();
+        }, 20000)
+      );
+      // Labels sit beside their arrow on screen, so they move when it turns.
+      m.on('rotateend', drawTraffic);
       intervalIds.push(setInterval(fetchRoadworks, 120000));
       intervalIds.push(setInterval(fetchIncidents, 120000));
       // Variable limits change with conditions; the backend refreshes every
@@ -1084,6 +1169,7 @@ const Map: React.FC<MapProps> = ({
     return () => {
       intervalIds.forEach(clearInterval);
       installLayersRef.current = null;
+      drawTrafficRef.current = null;
       m.remove();
       map.current = null;
     };
