@@ -1,8 +1,7 @@
 import type {
   Port,
-  PortCallsResponse,
+  PortVisitsResponse,
   VesselDetailsResponse,
-  SeaStateResponse,
   SeaConditionsResponse,
   AtonFaultsResponse,
   VesselTrailResponse,
@@ -21,7 +20,7 @@ export function fetchPorts(): Promise<Port[]> {
   return getJSON('/api/meri/ports');
 }
 
-export function fetchPortCalls(locode: string): Promise<PortCallsResponse> {
+export function fetchPortCalls(locode: string): Promise<PortVisitsResponse> {
   return getJSON(`/api/meri/port-calls/${encodeURIComponent(locode)}`);
 }
 
@@ -50,10 +49,6 @@ export function fetchFleetReplay(
     to: String(Math.floor(toSec)),
   });
   return getJSON(`/api/meri/replay?${params.toString()}`);
-}
-
-export function fetchSeaState(): Promise<SeaStateResponse> {
-  return getJSON('/api/meri/sea-state');
 }
 
 export function fetchSeaConditions(): Promise<SeaConditionsResponse> {

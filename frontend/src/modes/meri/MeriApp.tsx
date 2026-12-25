@@ -24,7 +24,7 @@ import { PortPopup } from './components/PortPopup';
 import { WebcamPopup } from './components/WebcamPopup';
 import { ReplayBar } from './components/ReplayBar';
 import { TrackReplayPanel } from './components/TrackReplayPanel';
-import { fetchPorts, fetchSeaState, fetchSeaConditions, fetchAtonFaults } from './lib/api';
+import { fetchPorts, fetchSeaConditions, fetchAtonFaults } from './lib/api';
 import {
   ALL_CATEGORIES,
   categorize,
@@ -39,7 +39,6 @@ import type { Webcam } from './lib/webcams';
 import type { Theme } from '../../shared/lib/theme';
 import type {
   Port,
-  SeaStateFeature,
   SeaConditionsStation,
   AtonFaultFeature,
   Vessel,
@@ -56,7 +55,6 @@ function MeriApp({ theme: mapTheme, setTheme: setMapTheme }: MeriAppProps) {
 
   // Static-ish overlay data
   const [ports, setPorts] = useState<Port[]>([]);
-  const [buoys, setBuoys] = useState<SeaStateFeature[]>([]);
   const [seaConditions, setSeaConditions] = useState<SeaConditionsStation[]>([]);
   const [atonFaults, setAtonFaults] = useState<AtonFaultFeature[]>([]);
 
@@ -68,9 +66,6 @@ function MeriApp({ theme: mapTheme, setTheme: setMapTheme }: MeriAppProps) {
 
   useEffect(() => {
     const load = () => {
-      fetchSeaState()
-        .then((data) => setBuoys(data.features ?? []))
-        .catch((err) => console.error('Failed to fetch sea state:', err));
       fetchSeaConditions()
         .then((data) => setSeaConditions(data.stations ?? []))
         .catch((err) => console.error('Failed to fetch sea conditions:', err));
@@ -86,8 +81,8 @@ function MeriApp({ theme: mapTheme, setTheme: setMapTheme }: MeriAppProps) {
   // Settings with localStorage persistence (theme is shell-owned)
   const [showPorts, setShowPorts] = useState<boolean>(() => localStorage.getItem('showPorts') !== 'false');
   // Renamed from showBuoys when the layer grew from Digitraffic's sea-state
-  // buoys into the full FMI picture; the old key is still honoured so anyone
-  // who had the layer on keeps it on.
+  // buoys (since retired upstream) into the full FMI picture; the old key is
+  // still honoured so anyone who had the layer on keeps it on.
   const [showSeaConditions, setShowSeaConditions] = useState<boolean>(() => {
     const stored = localStorage.getItem('showSeaConditions') ?? localStorage.getItem('showBuoys');
     return stored === 'true';
@@ -425,7 +420,6 @@ function MeriApp({ theme: mapTheme, setTheme: setMapTheme }: MeriAppProps) {
         showPorts={showPorts}
         selectedPortLocode={selectedPort?.locode ?? null}
         onSelectPort={handleSelectPort}
-        buoys={buoys}
         seaConditions={seaConditions}
         showSeaConditions={showSeaConditions}
         atonFaults={atonFaults}

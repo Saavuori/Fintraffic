@@ -53,11 +53,10 @@ primary feed has been failing for several poll cadences).
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/meri/ports` | Finnish ports with coordinates (thinned from Portnet, 24 h cache) |
-| `GET` | `/api/meri/port-calls/{locode}` | Arrivals/departures for a port by UN/LOCODE (3 min cache) |
+| `GET` | `/api/meri/port-calls/{locode}` | Arrivals/departures for a port by UN/LOCODE as `{source, visits[]}`, one visit per berth stay (3 min cache) |
 | `GET` | `/api/meri/vessel/{mmsi}` | Vessel metadata (10 min cache) merged with its live cached position |
 | `GET` | `/api/meri/vessel/{mmsi}/trail` | Recorded track for one vessel |
 | `GET` | `/api/meri/replay` | All vessels' recorded tracks in a time window (fleet replay) |
-| `GET` | `/api/meri/sea-state` | Smart-buoy sea state measurements (15 min cache) |
 | `GET` | `/api/meri/sea-conditions` | FMI marine observations: waves, coastal wind, sea level (polled every 10 min) |
 | `GET` | `/api/meri/aton-faults` | Active aids-to-navigation faults (5 min cache) |
 | `GET` | `/api/meri/stream` | WebSocket stream of live vessel positions |

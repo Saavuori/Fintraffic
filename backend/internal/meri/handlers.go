@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
 	"strconv"
 	"time"
 
@@ -107,7 +106,7 @@ func (h *Handlers) Health(ctx context.Context) server.ModeHealth {
 // Ports returns Finnish ports (with coordinates) thinned from the huge
 // world-wide Portnet location registry (~13 MB upstream).
 func (h *Handlers) Ports(w http.ResponseWriter, r *http.Request) {
-	h.proxy.Serve(w, r, "ports", "/api/port-call/v1/ports", 24*time.Hour, thinPorts)
+	h.proxy.Serve(w, r, "ports", "/api/port-call/v2/ports", 24*time.Hour, thinPorts)
 }
 
 type thinnedPort struct {
@@ -182,17 +181,6 @@ func thinPorts(body []byte) ([]byte, error) {
 	}
 
 	return json.Marshal(ports)
-}
-
-// PortCalls proxies port calls for one locode.
-func (h *Handlers) PortCalls(w http.ResponseWriter, r *http.Request) {
-	locode := r.PathValue("locode")
-	if len(locode) != 5 {
-		http.Error(w, `{"error":"invalid locode"}`, http.StatusBadRequest)
-		return
-	}
-	path := "/api/port-call/v1/port-calls?locode=" + url.QueryEscape(locode)
-	h.proxy.Serve(w, r, "port-calls:"+locode, path, 3*time.Minute, nil)
 }
 
 // Vessel returns upstream metadata for one vessel merged with its live
@@ -348,11 +336,6 @@ func (h *Handlers) FleetReplay(w http.ResponseWriter, r *http.Request) {
 		Truncated bool                    `json:"truncated"`
 		Vessels   map[string][][5]float64 `json:"vessels"`
 	}{From: from, To: to, Truncated: truncated, Vessels: vessels})
-}
-
-// SeaState proxies the sea state estimation (buoy) measurements.
-func (h *Handlers) SeaState(w http.ResponseWriter, r *http.Request) {
-	h.proxy.Serve(w, r, "sea-state", "/api/sse/v1/measurements", 15*time.Minute, nil)
 }
 
 // AtonFaults proxies aids-to-navigation faults.

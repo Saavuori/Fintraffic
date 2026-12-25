@@ -6,8 +6,8 @@ import (
 )
 
 const (
-	weatherStationsURL = "https://tie.digitraffic.fi/api/weather/v1/stations"
-	weatherDataURL     = "https://tie.digitraffic.fi/api/weather/v1/stations/data"
+	weatherStationsURL = "https://tie.digitraffic.fi/api/weather/v2/stations"
+	weatherDataURL     = "https://tie.digitraffic.fi/api/weather/v2/stations/data"
 )
 
 // curatedWeatherSensors is the ordered set of road-weather sensors surfaced on

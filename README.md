@@ -58,7 +58,7 @@ Modes implement the `server.Mode` interface (`Name`, `Register`, `Health`); the 
 * **Vessel trails** — every fix recorded to an on-disk SQLite store (60-day retention, 1 pt/min/vessel); selected vessels draw their dotted history track.
 * **Track replay** — rewind the selected vessel along its own recorded track, with the traffic around it wound back to the same moment; play/pause/restart/scrub/speed transport, and the detail panel reports the pose at the playhead.
 * **Fleet replay** — animated playback of all vessels' recorded tracks with play/pause/scrub/speed transport.
-* **Ports & port calls, sea state buoys, AtoN faults** as toggleable layers.
+* **Ports & port calls, FMI sea conditions, AtoN faults** as toggleable layers.
 * **Länsisatama LT1/LT2 webcams** — live YouTube streams from Port of Helsinki's passenger terminal cameras, plotted next to the Länsisatama port pin.
 * **Ship-type categorization** with colour-coded markers and live per-category counts.
 
@@ -97,8 +97,7 @@ All data comes from [Digitraffic](https://www.digitraffic.fi/en/) and other Fint
 |---|---|---|
 | AIS positions & metadata | MQTT `wss://meri.digitraffic.fi:443/mqtt`, topic `vessels-v2/#` | Live vessel stream (positions, metadata, nav status) |
 | AIS REST | `/api/ais/v1/vessels`, `/api/ais/v1/locations` | Fleet hydration on boot + per-vessel details |
-| Port calls (Portnet) | `/api/port-call/v1/ports`, `/api/port-call/v1/port-calls` | Finnish ports layer + arrivals/departures |
-| Sea state estimation | `/api/sse/v1/measurements` | Coarse smart-buoy sea-state class, drawn behind the FMI stations |
+| Port calls (Portnet) | `/api/port-call/v2/ports`; `/api/port-call/v1/port-calls` until 2027-01-01, then `/api/port-call/v2/visits` | Finnish ports layer + arrivals/departures |
 | Aids to navigation | `/api/aton/v1/faults` | AtoN fault warnings layer |
 | Port of Helsinki webcams | YouTube live streams (portofhelsinki.fi), hardcoded — no upstream API | Länsisatama LT1/LT2 webcam markers |
 | aisstream.io (optional) | WebSocket `wss://stream.aisstream.io/v0/stream`, Baltic bounding box, needs `AISSTREAM_API_KEY` | Class B positions (types 18/19) + static data (types 5/24): the boats Digitraffic doesn't publish, and hull sizes. Digitraffic stays the only source for any MMSI it reports |
@@ -129,7 +128,7 @@ The station list is hand-maintained in `backend/internal/meri/fmi/sources.go`; i
 | TMS constants & sensors | `tie.digitraffic.fi/api/tms/v1/stations/sensor-constants`, `/api/tms/v1/sensors` (6 h) | Free-flow speed baselines, road bearings, sensor descriptions |
 | Traffic messages | `tie.digitraffic.fi/api/traffic-message/v2/roadworks`, `/traffic-announcements` (2 min) | Road works + incidents layers |
 | Variable signs | `tie.digitraffic.fi/api/variable-sign/v1/signs` (1 min) | Variable speed-limit layer |
-| Road weather | `tie.digitraffic.fi/api/weather/v1/stations[/data]` (3 min) | Weather readings embedded in camera popups |
+| Road weather | `tie.digitraffic.fi/api/weather/v2/stations[/data]` (3 min) | Weather readings embedded in camera popups |
 | Weather cameras | `tie.digitraffic.fi/api/weathercam/v1/stations` (3 min) + images from `weathercam.digitraffic.fi` | Weather camera layer + thumbnails |
 | Parking | `parking.fintraffic.fi/api/v1/facilities`, `/utilizations` (2 min) | Parking availability layer |
 | EV charging (AFIR) | `afir.digitraffic.fi/api/charging-network/v1/locations[/statuses]` (5 min) | EV charging layer with per-EVSE availability |

@@ -60,29 +60,28 @@ export interface FleetReplayResponse {
   vessels: Record<string, ReplayPoint[]>; // keyed by MMSI, each track ascending by time
 }
 
-export interface PortCall {
-  portCallId: number;
-  portCallTimestamp: string;
+/**
+ * One vessel's stay at one place in a port, as the port board reads it. The
+ * backend normalises both Portnet APIs (v1 port calls, v2 visits) into this.
+ *
+ * Mirrors meri.PortVisit in backend/internal/meri/portcalls.go — change one,
+ * change both.
+ */
+export interface PortVisit {
+  id: string;
   vesselName: string;
   mmsi?: number;
   imo?: number;
-  prevPort?: string;
-  nextPort?: string;
-  imoInformation?: unknown[];
-  portAreaDetails?: PortAreaDetail[];
-}
-
-export interface PortAreaDetail {
-  portAreaName?: string;
-  berthName?: string;
+  berth?: string;
   eta?: string;
   etd?: string;
   ata?: string;
   atd?: string;
 }
 
-export interface PortCallsResponse {
-  portCalls: PortCall[];
+export interface PortVisitsResponse {
+  source: 'v1' | 'v2';
+  visits: PortVisit[];
 }
 
 export interface VesselDetailsResponse {
@@ -125,27 +124,6 @@ export interface AisStreamStatic {
   beam?: number; // meters
   classB?: boolean;
   seen: number; // epoch seconds
-}
-
-export interface SeaStateFeature {
-  siteNumber: number;
-  geometry: { coordinates: [number, number] } | null;
-  properties: {
-    siteName: string;
-    siteType: string;
-    lastUpdate: string;
-    seaState: string | null;
-    trend: string | null;
-    windWaveDir: number | null;
-    confidence: string | null;
-    heelAngle: number | null;
-    lightStatus: string | null;
-    temperature: number | null;
-  };
-}
-
-export interface SeaStateResponse {
-  features: SeaStateFeature[];
 }
 
 /**
